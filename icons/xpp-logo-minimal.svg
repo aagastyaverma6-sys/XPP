@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <!-- Luminous gradient contour -->
+    <linearGradient id="xppGradient" x1="60" y1="120" x2="450" y2="390" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38bdf8" />
+      <stop offset="35%" stop-color="#818cf8" />
+      <stop offset="70%" stop-color="#c084fc" />
+      <stop offset="100%" stop-color="#f472b6" />
+    </linearGradient>
+
+    <!-- Plus glyph 1 gradient -->
+    <linearGradient id="plusGrad1" x1="370" y1="80" x2="420" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#60a5fa" />
+      <stop offset="100%" stop-color="#a78bfa" />
+    </linearGradient>
+
+    <!-- Plus glyph 2 gradient -->
+    <linearGradient id="plusGrad2" x1="426" y1="126" x2="480" y2="168" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#a855f7" />
+      <stop offset="100%" stop-color="#f43f5e" />
+    </linearGradient>
+
+    <!-- Luminous soft bloom glow -->
+    <filter id="luminousGlow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="9" result="blur1" />
+      <feGaussianBlur stdDeviation="3" result="blur2" />
+      <feMerge>
+        <feMergeNode in="blur1" />
+        <feMergeNode in="blur2" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Continuous monoline vector loop emblem with transparent background and luminous gradient -->
+  <g filter="url(#luminousGlow)" stroke="url(#xppGradient)" stroke-width="28" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <path d="M140,140 C200,140 240,220 256,256 C272,292 312,372 372,372 C412,372 436,340 436,300 C436,248 376,228 326,242" />
+    <path d="M140,372 C200,372 240,292 256,256 C272,220 312,140 372,140 C412,140 436,172 436,212 C436,264 376,284 326,270" />
+    <path d="M140,140 C92,140 68,176 68,220 C68,268 112,278 158,264" />
+    <path d="M140,372 C92,372 68,336 68,292 C68,244 112,234 158,248" />
+  </g>
+
+  <!-- Vibrant accent plus glyphs -->
+  <g filter="url(#luminousGlow)" stroke-linecap="round" stroke-linejoin="round">
+    <!-- First '+' glyph -->
+    <g stroke="url(#plusGrad1)" stroke-width="20">
+      <line x1="376" y1="100" x2="420" y2="100" />
+      <line x1="398" y1="78" x2="398" y2="122" />
+    </g>
+    <!-- Second '+' glyph -->
+    <g stroke="url(#plusGrad2)" stroke-width="20">
+      <line x1="432" y1="146" x2="476" y2="146" />
+      <line x1="454" y1="124" x2="454" y2="168" />
+    </g>
+  </g>
+</svg>
