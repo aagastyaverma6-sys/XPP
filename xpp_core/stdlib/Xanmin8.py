@@ -249,7 +249,9 @@ class Scene:
     def wait(self, duration=1.0):
         self.timeline.append({"type": "wait", "duration": duration})
 
-    def render(self, output_path="scene.html"):
+    def render(self, output_path="scene.html", fps=30):
+        if str(output_path).lower().endswith(".mp4"):
+            return self.render_mp4(output_path, fps=fps)
         svg_frames = []
         for mob in self.mobjects:
             svg_frames.append(mob.to_svg())
@@ -265,6 +267,148 @@ class Scene:
 </html>"""
         with open(output_path, "w", encoding="utf-8") as f:
             f.write(html)
+        return output_path
+
+    def render_mp4(self, output_path="scene.mp4", fps=30):
+        import os, shutil, subprocess, tempfile
+
+        ffmpeg = shutil.which("ffmpeg")
+        if not ffmpeg:
+            html_fallback = os.path.splitext(output_path)[0] + ".html"
+            self.render(html_fallback)
+            print(f"[Xanmin8] ffmpeg not found in PATH — saved HTML preview to '{html_fallback}'. Install ffmpeg to export .mp4.")
+            return html_fallback
+
+        w, h = int(self.width), int(self.height)
+        if w % 2: w += 1
+        if h % 2: h += 1
+        cx_off, cy_off = w / 2.0, h / 2.0
+
+        def _parse_hex(col):
+            named = {"gold": (255, 215, 0), "white": (255, 255, 255), "red": (239, 68, 68),
+                     "blue": (59, 130, 246), "green": (34, 197, 94), "cyan": (6, 182, 212),
+                     "yellow": (250, 204, 21), "purple": (168, 85, 247)}
+            c = str(col).strip().lower()
+            if c in named:
+                return named[c]
+            if c.startswith("#") and len(c) == 7:
+                return (int(c[1:3], 16), int(c[3:5], 16), int(c[5:7], 16))
+            return (88, 196, 221)
+
+        def _draw_pixel(buf, x, y, rgb, alpha):
+            ix, iy = int(round(x)), int(round(y))
+            if 0 <= ix < w and 0 <= iy < h:
+                idx = (iy * w + ix) * 3
+                a = max(0.0, min(1.0, alpha))
+                buf[idx] = int(buf[idx] * (1 - a) + rgb[0] * a)
+                buf[idx + 1] = int(buf[idx + 1] * (1 - a) + rgb[1] * a)
+                buf[idx + 2] = int(buf[idx + 2] * (1 - a) + rgb[2] * a)
+
+        def _draw_line(buf, x0, y0, x1, y1, rgb, alpha, thickness=2):
+            steps = max(1, int(max(abs(x1 - x0), abs(y1 - y0)) * 1.5))
+            for s in range(steps + 1):
+                t = s / steps
+                px = x0 + (x1 - x0) * t
+                py = y0 + (y1 - y0) * t
+                for dx in range(-thickness // 2, thickness // 2 + 1):
+                    for dy in range(-thickness // 2, thickness // 2 + 1):
+                        _draw_pixel(buf, px + dx, py + dy, rgb, alpha)
+
+        def _draw_circle(buf, cx, cy, r, rgb, alpha, fill=False):
+            if fill:
+                r2 = r * r
+                for py in range(max(0, int(cy - r)), min(h, int(cy + r) + 1)):
+                    for px in range(max(0, int(cx - r)), min(w, int(cx + r) + 1)):
+                        if (px - cx) ** 2 + (py - cy) ** 2 <= r2:
+                            _draw_pixel(buf, px, py, rgb, alpha)
+            else:
+                segs = max(48, int(2 * math.pi * r))
+                for s in range(segs):
+                    ang = 2 * math.pi * s / segs
+                    px = cx + r * math.cos(ang)
+                    py = cy + r * math.sin(ang)
+                    _draw_pixel(buf, px, py, rgb, alpha)
+                    _draw_pixel(buf, px + 1, py, rgb, alpha)
+                    _draw_pixel(buf, px, py + 1, rgb, alpha)
+
+        def _rasterize_frame():
+            bg = (24, 24, 37)  # #181825
+            buf = bytearray(bg * (w * h))
+            for mob in self.mobjects:
+                alpha = getattr(mob, "opacity", 1.0)
+                if alpha <= 0.01:
+                    continue
+                rgb = _parse_hex(getattr(mob, "color", "#58C4DD"))
+                mx = cx_off + mob.position[0]
+                my = cy_off - mob.position[1]
+                if isinstance(mob, Circle):
+                    _draw_circle(buf, mx, my, mob.radius * mob.scale_factor * 30, rgb, alpha)
+                elif isinstance(mob, Dot):
+                    _draw_circle(buf, mx, my, max(3.0, mob.radius * mob.scale_factor * 30), rgb, alpha, fill=True)
+                elif isinstance(mob, Square):
+                    s = mob.side_length * mob.scale_factor * 30 / 2.0
+                    _draw_line(buf, mx - s, my - s, mx + s, my - s, rgb, alpha)
+                    _draw_line(buf, mx + s, my - s, mx + s, my + s, rgb, alpha)
+                    _draw_line(buf, mx + s, my + s, mx - s, my + s, rgb, alpha)
+                    _draw_line(buf, mx - s, my + s, mx - s, my - s, rgb, alpha)
+                elif isinstance(mob, Rectangle):
+                    rw = mob.width * mob.scale_factor * 30 / 2.0
+                    rh = mob.height * mob.scale_factor * 30 / 2.0
+                    _draw_line(buf, mx - rw, my - rh, mx + rw, my - rh, rgb, alpha)
+                    _draw_line(buf, mx + rw, my - rh, mx + rw, my + rh, rgb, alpha)
+                    _draw_line(buf, mx + rw, my + rh, mx - rw, my + rh, rgb, alpha)
+                    _draw_line(buf, mx - rw, my + rh, mx - rw, my - rh, rgb, alpha)
+                elif isinstance(mob, Line):
+                    _draw_line(buf, cx_off + mob.start[0] * 30, cy_off - mob.start[1] * 30,
+                               cx_off + mob.end[0] * 30, cy_off - mob.end[1] * 30, rgb, alpha)
+                elif isinstance(mob, Polygon) and len(mob.vertices) >= 2:
+                    pts = [(cx_off + v[0] * 30, cy_off - v[1] * 30) for v in mob.vertices]
+                    for i in range(len(pts)):
+                        _draw_line(buf, pts[i][0], pts[i][1], pts[(i + 1) % len(pts)][0], pts[(i + 1) % len(pts)][1], rgb, alpha)
+            return bytes(buf)
+
+        tmpdir = tempfile.mkdtemp(prefix="xanmin8_mp4_")
+        try:
+            frame_idx = 0
+            header = f"P6\n{w} {h}\n255\n".encode("ascii")
+            timeline = self.timeline if self.timeline else [{"type": "wait", "duration": 2.0}]
+            for item in timeline:
+                if item["type"] == "wait":
+                    n_frames = max(1, int(round(item.get("duration", 1.0) * fps)))
+                    raw = _rasterize_frame()
+                    for _ in range(n_frames):
+                        with open(os.path.join(tmpdir, f"frame_{frame_idx:05d}.ppm"), "wb") as fp:
+                            fp.write(header)
+                            fp.write(raw)
+                        frame_idx += 1
+                elif item["type"] == "play":
+                    anims = item.get("anims", [])
+                    dur = max([getattr(a, "run_time", 1.0) for a in anims] or [1.0])
+                    n_frames = max(2, int(round(dur * fps)))
+                    for fi in range(n_frames):
+                        alpha = fi / (n_frames - 1)
+                        for a in anims:
+                            a.apply(alpha)
+                        raw = _rasterize_frame()
+                        with open(os.path.join(tmpdir, f"frame_{frame_idx:05d}.ppm"), "wb") as fp:
+                            fp.write(header)
+                            fp.write(raw)
+                        frame_idx += 1
+
+            cmd = [
+                ffmpeg, "-y", "-framerate", str(fps),
+                "-i", os.path.join(tmpdir, "frame_%05d.ppm"),
+                "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                output_path,
+            ]
+            res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            if res.returncode != 0:
+                raise RuntimeError(res.stderr.decode("utf-8", errors="ignore"))
+            print(f"[Xanmin8] Saved MP4 video to '{output_path}' ({frame_idx} frames @ {fps} fps)")
+            return output_path
+        finally:
+            shutil.rmtree(tmpdir, ignore_errors=True)
+
     def render_svg(self):
         svg_frames = [mob.to_svg() for mob in self.mobjects]
         return (
@@ -298,6 +442,13 @@ class Scene:
             state["playing"] = not state["playing"]
             btn.configure(text="Pause" if state["playing"] else "Play")
 
+        def _save_mp4():
+            from tkinter import filedialog
+            p = filedialog.asksaveasfilename(defaultextension=".mp4", filetypes=[("MP4 Video", "*.mp4")])
+            if p:
+                self.render_mp4(p)
+
+        tk.Button(bar, text="Save MP4", command=_save_mp4, bg="#10b981", fg="#fff", relief="flat", padx=10).pack(side="right", padx=(6, 0))
         btn = tk.Button(bar, text="Pause", command=_toggle, bg="#3b82f6", fg="#fff", relief="flat", padx=10)
         btn.pack(side="right")
 
@@ -413,6 +564,12 @@ class AnimationGroup:
     def __init__(self, *anims):
         self.anims = list(anims)
 
+def render_mp4(scene, output_path="scene.mp4", fps=30):
+    if hasattr(scene, "render_mp4"):
+        return scene.render_mp4(output_path=output_path, fps=fps)
+    raise TypeError("Expected a Xanmin8.Scene instance")
+
+
 EXPORT = XModule(
     "Xanmin8",
     MObject=MObject, Circle=Circle, Square=Square, Line=Line, Text=Text, MathTex=MathTex,
@@ -421,6 +578,6 @@ EXPORT = XModule(
     Animation=Animation, Create=Create, FadeIn=FadeIn, FadeOut=FadeOut, Transform=Transform,
     RotateAnimation=RotateAnimation, ScaleAnimation=ScaleAnimation, ShiftAnimation=ShiftAnimation,
     ease_in_out=ease_in_out, ease_out_bounce=ease_out_bounce,
-    transform=transform, render_svg=render_svg,
+    transform=transform, render_svg=render_svg, render_mp4=render_mp4,
     Scene=Scene
 )
