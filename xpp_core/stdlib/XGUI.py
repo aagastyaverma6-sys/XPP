@@ -8,7 +8,7 @@ cyberpunk, and modern-dark themes.
 import html as _html
 import os
 from . import XModule
-from ._win_runtime import WebBridgeServer, get_tk
+from ._win_runtime import WebBridgeServer, get_tk, register_window, mark_shown
 
 THEMES = {
     "modern-dark": """
@@ -83,12 +83,16 @@ class State:
         return str(self._value)
 
 
+_UNATTACHED_COMPONENTS = []
+
+
 class Component:
     def __init__(self, html_gen, meta=None, tk_builder=None, callbacks=None):
         self.html_gen = html_gen
         self.meta = meta or {}
         self.tk_builder = tk_builder
         self.callbacks = callbacks or {}
+        _UNATTACHED_COMPONENTS.append(self)
 
     def __getitem__(self, item):
         if item in self.meta:
@@ -113,9 +117,12 @@ class GUIWindow:
         self.state = {}
         self._server = None
         self._tk_root = None
+        register_window(self)
 
     def add(self, comp):
         self.components.append(comp)
+        if comp in _UNATTACHED_COMPONENTS:
+            _UNATTACHED_COMPONENTS.remove(comp)
         return self
 
     def style(self, css):

@@ -5,7 +5,7 @@ live localhost HTTP + JSON-RPC bridge for bidirectional JS <-> X++ calls.
 """
 
 from . import XModule
-from ._win_runtime import WebBridgeServer
+from ._win_runtime import WebBridgeServer, register_window, mark_shown
 
 
 class WebViewWindow:
@@ -21,6 +21,7 @@ class WebViewWindow:
         self.is_open = False
         self._server = None
         self.active_url = url
+        register_window(self)
 
     def load_url(self, url):
         self.url = url
@@ -66,6 +67,7 @@ class WebViewWindow:
         return self
 
     def show(self, blocking=False):
+        mark_shown(self)
         self.is_open = True
         if self.url and not self.html and not self.bound_functions:
             srv = WebBridgeServer(title=self.title, width=self.width, height=self.height)

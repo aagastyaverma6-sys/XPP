@@ -295,3 +295,44 @@ class WebBridgeServer:
             except Exception:
                 pass
             self.server = None
+
+
+_PENDING_WINDOWS = []
+
+
+def register_window(obj):
+    """Register a visual window/canvas/figure/animation for auto-show at script end."""
+    if obj is not None and obj not in _PENDING_WINDOWS:
+        _PENDING_WINDOWS.append(obj)
+
+
+def mark_shown(obj):
+    """Mark a visual object as already shown so it is not auto-shown again."""
+    try:
+        setattr(obj, "_xpp_shown", True)
+    except Exception:
+        pass
+    while obj in _PENDING_WINDOWS:
+        _PENDING_WINDOWS.remove(obj)
+
+
+def flush_pending_windows():
+    """Automatically open any created but unshown GUI/plot/canvas/webview windows."""
+    if os.environ.get("XPP_NO_AUTO_SHOW") == "1" or not has_display():
+        _PENDING_WINDOWS.clear()
+        return
+    pending = list(_PENDING_WINDOWS)
+    _PENDING_WINDOWS.clear()
+    for obj in pending:
+        if getattr(obj, "_xpp_shown", False):
+            continue
+        try:
+            obj.show(blocking=True)
+        except TypeError:
+            try:
+                obj.show()
+            except Exception:
+                pass
+        except Exception:
+            pass
+

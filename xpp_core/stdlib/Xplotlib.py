@@ -9,6 +9,7 @@ import os
 import sys
 import tempfile
 from . import XModule
+from ._win_runtime import register_window, mark_shown
 
 class Figure:
     def __init__(self):
@@ -22,6 +23,9 @@ class Figure:
         self.is_animated = False
         self.frames = []
         self.interval = 50
+
+    def show(self, blocking=True):
+        return show(self, blocking=blocking)
 
 _CURRENT_FIG = Figure()
 
@@ -39,6 +43,7 @@ def plot(x, y=None, label="", color="#3b82f6", linestyle="-", marker=""):
         "type": "line", "x": list(x), "y": list(y),
         "label": label, "color": color, "linestyle": linestyle, "marker": marker
     })
+    register_window(_CURRENT_FIG)
 
 def scatter(x, y, s=20, c="#ef4444", label=""):
     global _CURRENT_FIG
@@ -46,6 +51,7 @@ def scatter(x, y, s=20, c="#ef4444", label=""):
         "type": "scatter", "x": list(x), "y": list(y),
         "size": s, "color": c, "label": label
     })
+    register_window(_CURRENT_FIG)
 
 def bar(x, height, width=0.8, color="#10b981", label=""):
     global _CURRENT_FIG
@@ -53,6 +59,7 @@ def bar(x, height, width=0.8, color="#10b981", label=""):
         "type": "bar", "x": list(x), "y": list(height),
         "width": width, "color": color, "label": label
     })
+    register_window(_CURRENT_FIG)
 
 def hist(data, bins=10, color="#8b5cf6"):
     global _CURRENT_FIG
@@ -311,6 +318,7 @@ def _show_tk_plot(f, width=760, height=480, blocking=True):
 def show(fig=None, blocking=True):
     """Displays plot in native interactive GUI window, or prints high-res ASCII when headless."""
     f = fig or _CURRENT_FIG
+    mark_shown(f)
     if _show_tk_plot(f, blocking=blocking):
         return f
     ascii_out = render_ascii(f)
@@ -326,6 +334,10 @@ def savefig(path, fig=None):
 
 
 def plot_2d(xs, ys, plot_title="2D Plot", xl="x", yl="y"):
+    plot(xs, ys, label=plot_title)
+    _CURRENT_FIG.plot_title = plot_title
+    _CURRENT_FIG.xlabel_str = xl
+    _CURRENT_FIG.ylabel_str = yl
     return {
         "title": plot_title,
         "points": len(xs),

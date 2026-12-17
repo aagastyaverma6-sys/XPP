@@ -272,7 +272,8 @@ class Scene:
         )
 
     def show(self, blocking=True):
-        from ._win_runtime import get_tk
+        from ._win_runtime import get_tk, mark_shown
+        mark_shown(self)
         tk = get_tk()
         if tk is None:
             print(f"[Xanmin8] Scene '{self.title}' ({len(self.mobjects)} mobjects, {len(self.timeline)} timeline steps)")

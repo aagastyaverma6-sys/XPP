@@ -6,7 +6,7 @@ CSS styling, and export to SVG and HTML.
 
 import math
 from . import XModule
-from ._win_runtime import WebBridgeServer, get_tk
+from ._win_runtime import WebBridgeServer, get_tk, register_window, mark_shown
 
 
 class Canvas:
@@ -185,6 +185,7 @@ class Canvas:
                 tk_canvas.create_line(*pts, fill=stroke or "#38bdf8", width=w, smooth=True)
 
     def show(self, blocking=True):
+        mark_shown(self)
         tk = get_tk()
         if tk is not None:
             root = tk.Tk()
@@ -236,6 +237,7 @@ _ACTIVE_CANVAS = Canvas()
 def create_canvas(width=800, height=600, title="GraphiX Window"):
     global _ACTIVE_CANVAS
     _ACTIVE_CANVAS = Canvas(width, height, title)
+    register_window(_ACTIVE_CANVAS)
     return _ACTIVE_CANVAS
 
 

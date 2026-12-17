@@ -164,6 +164,22 @@ def strip_header_directives(src: str):
     return "".join(out)
 
 
+def _uses_python_stdlib(src: str) -> bool:
+    """Return True if the X++ script imports or references Python-backed stdlib modules."""
+    from .stdlib import STDLIB_MODULE_NAMES
+    for line in src.splitlines():
+        s = line.strip()
+        if not s or s.startswith("#"):
+            continue
+        m = re.match(r"^(?:use|import)\s+([A-Za-z0-9_]+)", s)
+        if m and m.group(1) in STDLIB_MODULE_NAMES:
+            return True
+        for mod in STDLIB_MODULE_NAMES:
+            if re.search(r"\b" + re.escape(mod) + r"\.", s):
+                return True
+    return False
+
+
 # ------------------------------------------------------------------ main
 def main():
     ap = argparse.ArgumentParser(
@@ -405,6 +421,10 @@ def main():
         else:
             print(f"Unknown mode: {mode}", file=sys.stderr)
             return 2
+
+        if args.cmd == "run":
+            from .stdlib._win_runtime import flush_pending_windows
+            flush_pending_windows()
 
     except SystemExit as se:
         return se.code if isinstance(se.code, int) else 1
