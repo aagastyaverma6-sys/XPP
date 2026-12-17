@@ -72,26 +72,49 @@ def hist(data, bins=10, color="#8b5cf6"):
     centers = [min_v + (i + 0.5) * bin_w for i in range(bins)]
     bar(centers, counts, width=bin_w * 0.9, color=color)
 
+def _iso_project(xs, ys, zs):
+    px, py = [], []
+    for xi, yi, zi in zip(xs, ys, zs):
+        x_f, y_f, z_f = float(xi), float(yi), float(zi)
+        px.append(x_f - y_f * 0.65)
+        py.append(z_f + (x_f + y_f) * 0.35)
+    return px, py
+
 def plot3d(x, y, z, color="#06b6d4"):
     global _CURRENT_FIG
     _CURRENT_FIG.is_3d = True
+    px, py = _iso_project(x, y, z)
     _CURRENT_FIG.plots.append({
-        "type": "line3d", "x": list(x), "y": list(y), "z": list(z), "color": color
+        "type": "line3d", "x": px, "y": py, "x3": list(x), "y3": list(y), "z": list(z), "color": color
     })
+    register_window(_CURRENT_FIG)
 
 def scatter3d(x, y, z, s=20, c="#f59e0b"):
     global _CURRENT_FIG
     _CURRENT_FIG.is_3d = True
+    px, py = _iso_project(x, y, z)
     _CURRENT_FIG.plots.append({
-        "type": "scatter3d", "x": list(x), "y": list(y), "z": list(z), "size": s, "color": c
+        "type": "scatter3d", "x": px, "y": py, "x3": list(x), "y3": list(y), "z": list(z), "size": s, "color": c
     })
+    register_window(_CURRENT_FIG)
 
 def surface3d(X, Y, Z, cmap="viridis"):
     global _CURRENT_FIG
     _CURRENT_FIG.is_3d = True
-    _CURRENT_FIG.plots.append({
-        "type": "surface3d", "X": X, "Y": Y, "Z": Z, "cmap": cmap
-    })
+    rows = len(Z)
+    cols = len(Z[0]) if rows > 0 else 0
+    for r in range(rows):
+        xr = X[r] if isinstance(X[0], (list, tuple)) else X
+        yr = Y[r] if isinstance(Y[0], (list, tuple)) else [Y[r]] * cols
+        px, py = _iso_project(xr, yr, Z[r])
+        _CURRENT_FIG.plots.append({"type": "line3d", "x": px, "y": py, "color": "#38bdf8"})
+    for c in range(cols):
+        xc = [X[r][c] for r in range(rows)] if isinstance(X[0], (list, tuple)) else [X[c]] * rows
+        yc = [Y[r][c] for r in range(rows)] if isinstance(Y[0], (list, tuple)) else Y
+        zc = [Z[r][c] for r in range(rows)]
+        px, py = _iso_project(xc, yc, zc)
+        _CURRENT_FIG.plots.append({"type": "line3d", "x": px, "y": py, "color": "#818cf8"})
+    register_window(_CURRENT_FIG)
 
 def animate(frame_generator, total_frames=60, interval=50):
     global _CURRENT_FIG
@@ -200,10 +223,10 @@ def render_svg(fig=None, width=640, height=400):
             sx = pad + (x - min_x) / (max_x - min_x) * w_draw
             sy = height - pad - (y - min_y) / (max_y - min_y) * h_draw
             pts.append((sx, sy))
-        if p["type"] == "line":
+        if p["type"] in ("line", "line3d"):
             d_str = " ".join(f"{'M' if i==0 else 'L'} {sx:.1f} {sy:.1f}" for i, (sx, sy) in enumerate(pts))
             svg.append(f'<path d="{d_str}" fill="none" stroke="{p["color"]}" stroke-width="2"/>')
-        elif p["type"] == "scatter":
+        elif p["type"] in ("scatter", "scatter3d"):
             for sx, sy in pts:
                 svg.append(f'<circle cx="{sx:.1f}" cy="{sy:.1f}" r="4" fill="{p["color"]}"/>')
         elif p["type"] == "bar":
@@ -284,10 +307,10 @@ def _show_tk_plot(f, width=760, height=480, blocking=True):
         col = p.get("color", "#38bdf8")
         pts = [to_px(x, y) for x, y in zip(p.get("x", []), p.get("y", []))]
         pt_kind = p.get("type", "line")
-        if pt_kind == "line" and len(pts) >= 2:
+        if pt_kind in ("line", "line3d") and len(pts) >= 2:
             flat = [v for xy in pts for v in xy]
             cv.create_line(*flat, fill=col, width=2, smooth=False)
-        elif pt_kind == "scatter":
+        elif pt_kind in ("scatter", "scatter3d"):
             for sx, sy in pts:
                 cv.create_oval(sx - 4, sy - 4, sx + 4, sy + 4, fill=col, outline="")
         elif pt_kind == "bar":
