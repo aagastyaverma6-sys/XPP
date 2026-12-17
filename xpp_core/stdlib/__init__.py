@@ -39,7 +39,7 @@ STDLIB_MODULE_NAMES = [
     # Web Related Libs
     "ScrapeX", "XWeb", "XWview",
     # Development Libs
-    "GraphiX", "XGUI", "TerminX", "Xin", "GameX", "Xanmin8",
+    "GraphiX", "XGUI", "TerminX", "Xin", "GameX", "Xanim8", "Xanmin8",
     # System & Python Counterpart Libs
     "os", "sys", "pathlib", "shutil", "time", "datetime",
     "random", "json", "csv", "re", "collections", "itertools",

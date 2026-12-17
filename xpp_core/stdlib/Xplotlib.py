@@ -354,10 +354,96 @@ def _show_tk_plot(f, width=760, height=480, blocking=True):
     return True
 
 
+def _show_matplotlib(f, blocking=True, save_path=None):
+    from ._win_runtime import has_display
+    if save_path is None and not has_display():
+        return False
+    try:
+        import matplotlib
+        if save_path is not None and not has_display():
+            matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        from matplotlib import animation as mpl_anim
+    except Exception:
+        return False
+
+    fig = plt.figure(figsize=(8.5, 5.2))
+    if f.is_3d:
+        ax = fig.add_subplot(111, projection="3d")
+        for p in f.plots:
+            pt = p.get("type")
+            if pt == "line3d":
+                xs = p.get("x3", p.get("x", []))
+                ys = p.get("y3", p.get("y", []))
+                zs = p.get("z", [0] * len(xs))
+                ax.plot(xs, ys, zs, color=p.get("color", "#38bdf8"), label=p.get("label") or None)
+            elif pt == "scatter3d":
+                xs = p.get("x3", p.get("x", []))
+                ys = p.get("y3", p.get("y", []))
+                zs = p.get("z", [0] * len(xs))
+                ax.scatter(xs, ys, zs, s=p.get("size", 20), c=p.get("color", "#f59e0b"), label=p.get("label") or None)
+            elif pt == "surface3d":
+                try:
+                    import numpy as _np
+                    ax.plot_surface(_np.array(p["X"]), _np.array(p["Y"]), _np.array(p["Z"]), cmap=p.get("cmap", "viridis"))
+                except Exception:
+                    pass
+        if f.zlabel_str:
+            ax.set_zlabel(f.zlabel_str)
+    else:
+        ax = fig.add_subplot(111)
+        for p in f.plots:
+            pt = p.get("type", "line")
+            lbl = p.get("label") or None
+            col = p.get("color", "#3b82f6")
+            if pt == "line":
+                ax.plot(p["x"], p["y"], color=col, linestyle=p.get("linestyle", "-") or "-",
+                        marker=p.get("marker", "") or None, label=lbl)
+            elif pt == "scatter":
+                ax.scatter(p["x"], p["y"], s=p.get("size", 20), c=col, label=lbl)
+            elif pt == "bar":
+                ax.bar(p["x"], p["y"], width=p.get("width", 0.8), color=col, label=lbl)
+            elif pt == "errorbar":
+                ax.errorbar(p["x"], p["y"], yerr=p.get("yerr"), color=col, fmt="o-", label=lbl)
+
+    if f.plot_title:
+        ax.set_title(f.plot_title)
+    if f.xlabel_str:
+        ax.set_xlabel(f.xlabel_str)
+    if f.ylabel_str:
+        ax.set_ylabel(f.ylabel_str)
+    if not f.is_3d:
+        ax.grid(bool(f.show_grid), alpha=0.3)
+    handles, labels = ax.get_legend_handles_labels()
+    if labels:
+        ax.legend()
+
+    anim_ref = None
+    if f.is_animated and len(f.frames) > 1 and not f.is_3d:
+        line_obj, = ax.plot([], [], color="#a78bfa", linewidth=2)
+        def _upd(idx):
+            fr = f.frames[idx]
+            if fr.plots:
+                line_obj.set_data(fr.plots[0]["x"], fr.plots[0]["y"])
+            return (line_obj,)
+        anim_ref = mpl_anim.FuncAnimation(fig, _upd, frames=len(f.frames), interval=max(30, int(f.interval)), blit=False)
+
+    fig.tight_layout()
+    if save_path is not None:
+        fig.savefig(save_path)
+        plt.close(fig)
+        return True
+    plt.show(block=blocking)
+    _ = anim_ref
+    return True
+
+
 def show(fig=None, blocking=True):
-    """Displays plot in native interactive GUI window, or prints high-res ASCII when headless."""
+    """Displays plot using matplotlib (if installed), native tkinter window, or ASCII fallback."""
     f = fig or _CURRENT_FIG
     mark_shown(f)
+    if _show_matplotlib(f, blocking=blocking):
+        return f
     if _show_tk_plot(f, blocking=blocking):
         return f
     ascii_out = render_ascii(f)
@@ -366,9 +452,13 @@ def show(fig=None, blocking=True):
 
 
 def savefig(path, fig=None):
-    svg_data = render_svg(fig)
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(svg_data)
+    f = fig or _CURRENT_FIG
+    if not str(path).lower().endswith(".svg") and _show_matplotlib(f, blocking=False, save_path=path):
+        print(f"[Xplotlib/matplotlib] Plot saved to '{path}'")
+        return
+    svg_data = render_svg(f)
+    with open(path, "w", encoding="utf-8") as fp:
+        fp.write(svg_data)
     print(f"[Xplotlib] Plot saved to '{path}'")
 
 

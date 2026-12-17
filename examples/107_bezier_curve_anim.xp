@@ -1,6 +1,6 @@
 RNM = XITR
 use mathX
-use Xanmin8
+use Xanim8
 
 # Control points: P0, P1, P2, P3
 p0 = [0.0, 0.0]

@@ -395,6 +395,20 @@ fn GameX_aabb_collision(b1, b2):
 end
 """,
 
+    "Xanim8": """
+fn Xanim8_Circle(r, color):
+  return {"type": "Circle", "radius": r, "color": color}
+end
+
+fn Xanim8_Square(side, color):
+  return {"type": "Square", "side": side, "color": color}
+end
+
+fn Xanim8_MathTex(tex):
+  return {"type": "MathTex", "tex": tex}
+end
+""",
+
     "Xanmin8": """
 fn Xanmin8_Circle(r, color):
   return {"type": "Circle", "radius": r, "color": color}

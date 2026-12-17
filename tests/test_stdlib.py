@@ -158,10 +158,11 @@ class TestScientificAndVisualStdlibs(unittest.TestCase):
         wv = xw.create_window("App", 600, 400, "<h1>Hi</h1>")
         self.assertEqual(wv["title"], "App")
 
-        xa = get_stdlib("Xanmin8")
+        xa = get_stdlib("Xanim8")
         sc = xa.Scene("Anim", 320, 180)
         sc.add(xa.Circle(1.0, "#38bdf8"))
         self.assertIn("<circle", sc.render_svg())
+        self.assertIsNotNone(get_stdlib("Xanmin8"))
 
         gm = get_stdlib("GameX")
         self.assertTrue(gm.aabb_collision((0, 0, 10, 10), (5, 5, 10, 10)))

@@ -228,35 +228,102 @@ class GameEngine:
         self.dt = 1.0 / fps
         self._root = None
         self._canvas = None
+        self._pg_screen = None
+        self._pg = None
         self._bg = "#0b1120"
+
+    @staticmethod
+    def _to_rgb(col):
+        c = str(col).strip()
+        if c.startswith("#") and len(c) == 7:
+            return (int(c[1:3], 16), int(c[3:5], 16), int(c[5:7], 16))
+        named = {"white": (255, 255, 255), "black": (0, 0, 0), "red": (239, 68, 68),
+                 "blue": (59, 130, 246), "green": (34, 197, 94), "yellow": (250, 204, 21), "gold": (255, 215, 0)}
+        return named.get(c.lower(), (59, 130, 246))
 
     def clear(self, color="#0b1120"):
         self._bg = color
-        if self._canvas is not None:
+        if self._pg_screen is not None:
+            self._pg_screen.fill(self._to_rgb(color))
+        elif self._canvas is not None:
             self._canvas.delete("all")
             self._canvas.configure(bg=color)
 
     def draw_rect(self, x, y, w, h, color="#3b82f6", outline=""):
-        if self._canvas is not None:
+        if self._pg_screen is not None:
+            self._pg.draw.rect(self._pg_screen, self._to_rgb(color), (int(x), int(y), int(w), int(h)))
+        elif self._canvas is not None:
             self._canvas.create_rectangle(x, y, x + w, y + h, fill=color, outline=outline)
 
     def draw_circle(self, cx, cy, r, color="#ef4444", outline=""):
-        if self._canvas is not None:
+        if self._pg_screen is not None:
+            self._pg.draw.circle(self._pg_screen, self._to_rgb(color), (int(cx), int(cy)), int(r))
+        elif self._canvas is not None:
             self._canvas.create_oval(cx - r, cy - r, cx + r, cy + r, fill=color, outline=outline)
 
     def draw_line(self, x1, y1, x2, y2, color="#e2e8f0", width=2):
-        if self._canvas is not None:
+        if self._pg_screen is not None:
+            self._pg.draw.line(self._pg_screen, self._to_rgb(color), (int(x1), int(y1)), (int(x2), int(y2)), int(width))
+        elif self._canvas is not None:
             self._canvas.create_line(x1, y1, x2, y2, fill=color, width=width)
 
     def draw_text(self, text, x, y, color="#f8fafc", size=14):
-        if self._canvas is not None:
+        if self._pg_screen is not None:
+            try:
+                fnt = self._pg.font.SysFont("Segoe UI", int(size))
+                surf = fnt.render(str(text), True, self._to_rgb(color))
+                self._pg_screen.blit(surf, (int(x), int(y)))
+            except Exception:
+                pass
+        elif self._canvas is not None:
             self._canvas.create_text(x, y, text=str(text), fill=color, font=("Segoe UI", size), anchor="nw")
 
     def run(self, update_fn, draw_fn, max_frames=None):
-        from ._win_runtime import get_tk
+        from ._win_runtime import get_tk, has_display
         from . import Xin
         self.running = True
         self.last_time = time.perf_counter()
+
+        # 1. Try real Pygame backend first if installed & display available
+        if has_display():
+            try:
+                import pygame as _pg
+                _pg.init()
+                screen = _pg.display.set_mode((int(self.width), int(self.height)))
+                _pg.display.set_caption(str(self.title))
+                clock = _pg.time.Clock()
+                self._pg = _pg
+                self._pg_screen = screen
+                frame_count = 0
+                while self.running:
+                    for ev in _pg.event.get():
+                        if ev.type == _pg.QUIT:
+                            self.running = False
+                        elif ev.type == _pg.KEYDOWN:
+                            kname = _pg.key.name(ev.key)
+                            Xin._PRESSED_KEYS.add(kname)
+                        elif ev.type == _pg.KEYUP:
+                            kname = _pg.key.name(ev.key)
+                            Xin._PRESSED_KEYS.discard(kname)
+                    if not self.running:
+                        break
+                    self.dt = clock.tick(max(1, int(self.target_fps))) / 1000.0
+                    if update_fn:
+                        update_fn(self.dt)
+                    if draw_fn:
+                        draw_fn()
+                    _pg.display.flip()
+                    frame_count += 1
+                    if max_frames and frame_count >= max_frames:
+                        break
+                _pg.quit()
+                self._pg = None
+                self._pg_screen = None
+                return
+            except Exception:
+                self._pg = None
+                self._pg_screen = None
+
         tk = get_tk()
 
         if tk is not None:

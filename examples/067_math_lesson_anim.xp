@@ -1,9 +1,9 @@
 RNM = XITR
-use Xanmin8
+use Xanim8
 use mathX
 
-title = Xanmin8.Text("Taylor Series Expansion")
-f1 = Xanmin8.MathTex("\sin(x) \approx x - \frac{x^3}{6} + \frac{x^5}{120}")
+title = Xanim8.Text("Taylor Series Expansion")
+f1 = Xanim8.MathTex("\sin(x) \approx x - \frac{x^3}{6} + \frac{x^5}{120}")
 
 out "Lesson Title:", title["text"]
 out "Approximation Formula:", f1["tex"]
