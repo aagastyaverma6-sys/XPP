@@ -1,0 +1,10 @@
+RNM = ZITR
+use Xanim8
+
+c = Xanim8.Circle(2.5, "#ff3366")
+s = Xanim8.Square(4.0, "#33ccff")
+txt = Xanim8.MathTex("e^{i\pi} + 1 = 0")
+
+out "Created Circle  : radius =", c["radius"]
+out "Created Square  : side   =", s["side"]
+out "Created MathTex : formula=", txt["tex"]
