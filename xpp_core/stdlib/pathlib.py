@@ -38,6 +38,18 @@ class Path:
     def write_json(self, obj, indent=2):
         import json as _json
         return self.write_text(_json.dumps(obj, indent=indent))
+    def append_text(self, data):
+        with open(self._p, "a", encoding="utf-8") as f:
+            f.write(str(data))
+    def lines(self):
+        return self.read_text().splitlines()
+    def rename(self, target): return Path(str(self._p.rename(str(target))))
+    def copy_to(self, target):
+        import shutil as _sh
+        return Path(str(_sh.copy2(str(self._p), str(target))))
+    def with_suffix(self, suffix): return Path(str(self._p.with_suffix(suffix)))
+    def with_name(self, name): return Path(str(self._p.with_name(name)))
+    def is_symlink(self): return self._p.is_symlink()
     @staticmethod
     def cwd(): return Path(str(_PyPath.cwd()))
     @staticmethod

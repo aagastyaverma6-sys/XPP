@@ -31,9 +31,22 @@ def is_valid_url(url):
     p = _parse.urlparse(str(url))
     return bool(p.scheme in ("http", "https", "ftp", "ws", "wss") and p.netloc)
 
+def urlretrieve(url, dest_path):
+    with _req.urlopen(url) as resp, open(dest_path, "wb") as out:
+        data = resp.read()
+        out.write(data)
+        return {"path": dest_path, "bytes": len(data)}
+
+def add_query(url, params):
+    return build_url(url, params)
+
+def strip_query(url):
+    p = _parse.urlparse(str(url))
+    return _parse.urlunparse((p.scheme, p.netloc, p.path, "", "", ""))
+
 EXPORT = XModule(
     "urllib",
     quote=quote, unquote=unquote, urlencode=urlencode, parse_qs=parse_qs,
-    urljoin=urljoin, urlparse=urlparse, urlopen=urlopen,
-    build_url=build_url, is_valid_url=is_valid_url
+    urljoin=urljoin, urlparse=urlparse, urlopen=urlopen, urlretrieve=urlretrieve,
+    build_url=build_url, add_query=add_query, strip_query=strip_query, is_valid_url=is_valid_url
 )

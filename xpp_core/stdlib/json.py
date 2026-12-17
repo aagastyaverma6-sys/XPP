@@ -37,8 +37,40 @@ def query_path(obj, path, default=None):
             return default
     return cur
 
+def flatten(obj, prefix="", sep="."):
+    out = {}
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            key = f"{prefix}{sep}{k}" if prefix else str(k)
+            if isinstance(v, dict):
+                out.update(flatten(v, key, sep))
+            else:
+                out[key] = v
+    return out
+
+def diff(a, b):
+    changed = {}
+    for k in set(a.keys()) | set(b.keys()):
+        if k not in a:
+            changed[k] = {"added": b[k]}
+        elif k not in b:
+            changed[k] = {"removed": a[k]}
+        elif a[k] != b[k]:
+            changed[k] = {"from": a[k], "to": b[k]}
+    return changed
+
+def has_keys(obj, keys):
+    return isinstance(obj, dict) and all(k in obj for k in keys)
+
+def safe_loads(s, default=None):
+    try:
+        return _json.loads(s)
+    except Exception:
+        return default
+
 EXPORT = XModule(
     "json",
     dumps=dumps, loads=loads, dump=dump, load=load,
-    pretty=pretty, minify=minify, merge=merge, query_path=query_path
+    pretty=pretty, minify=minify, merge=merge, query_path=query_path,
+    flatten=flatten, diff=diff, has_keys=has_keys, safe_loads=safe_loads
 )

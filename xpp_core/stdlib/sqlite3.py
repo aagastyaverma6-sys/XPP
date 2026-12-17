@@ -122,6 +122,28 @@ class Connection:
                 else: conn.commit()
         return _Tx()
 
+    def drop_table(self, table_name):
+        self.execute(f"DROP TABLE IF EXISTS {table_name}")
+        self.commit()
+        return self
+
+    def upsert(self, table_name, data, conflict_col="id"):
+        cols = list(data.keys())
+        placeholders = ", ".join(["?"] * len(cols))
+        updates = ", ".join(f"{c}=excluded.{c}" for c in cols if c != conflict_col)
+        sql = f"INSERT INTO {table_name} ({', '.join(cols)}) VALUES ({placeholders}) ON CONFLICT({conflict_col}) DO UPDATE SET {updates}"
+        self.execute(sql, [data[c] for c in cols])
+        self.commit()
+        return self._cursor.lastrowid
+
+    def vacuum(self):
+        self.execute("VACUUM")
+        return self
+
+    def pragma(self, key):
+        self.execute(f"PRAGMA {key}")
+        return self.fetchall()
+
     def commit(self):
         self._conn.commit()
 
