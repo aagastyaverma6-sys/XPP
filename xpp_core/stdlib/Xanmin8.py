@@ -263,6 +263,87 @@ class Scene:
 </html>"""
         with open(output_path, "w", encoding="utf-8") as f:
             f.write(html)
+    def render_svg(self):
+        svg_frames = [mob.to_svg() for mob in self.mobjects]
+        return (
+            f'<svg xmlns="http://www.w3.org/2000/svg" width="{self.width}" height="{self.height}" '
+            f'viewBox="-400 -225 800 450" style="background:#181825;border-radius:12px;">'
+            f'{"".join(svg_frames)}</svg>'
+        )
+
+    def show(self, blocking=True):
+        from ._win_runtime import get_tk
+        tk = get_tk()
+        if tk is None:
+            print(f"[Xanmin8] Scene '{self.title}' ({len(self.mobjects)} mobjects, {len(self.timeline)} timeline steps)")
+            return self
+
+        root = tk.Tk()
+        root.title(self.title)
+        root.configure(bg="#0f172a")
+        cv = tk.Canvas(root, width=self.width, height=self.height, bg="#181825", highlightthickness=0)
+        cv.pack(fill="both", expand=True)
+
+        bar = tk.Frame(root, bg="#1e293b", padx=10, pady=6)
+        bar.pack(fill="x")
+        step_lbl = tk.Label(bar, text="Playing...", bg="#1e293b", fg="#94a3b8", font=("Consolas", 9))
+        step_lbl.pack(side="left")
+
+        state = {"playing": True, "t": 0.0}
+
+        def _toggle():
+            state["playing"] = not state["playing"]
+            btn.configure(text="Pause" if state["playing"] else "Play")
+
+        btn = tk.Button(bar, text="Pause", command=_toggle, bg="#3b82f6", fg="#fff", relief="flat", padx=10)
+        btn.pack(side="right")
+
+        cx_off, cy_off = self.width / 2, self.height / 2
+
+        def _draw():
+            cv.delete("all")
+            for mob in self.mobjects:
+                mx = cx_off + mob.position[0]
+                my = cy_off - mob.position[1]
+                col = mob.color
+                if isinstance(mob, Circle):
+                    r = mob.radius * mob.scale_factor * 30
+                    cv.create_oval(mx - r, my - r, mx + r, my + r, outline=col, width=2)
+                elif isinstance(mob, Square):
+                    s = mob.side_length * mob.scale_factor * 30 / 2
+                    cv.create_rectangle(mx - s, my - s, mx + s, my + s, outline=col, width=2)
+                elif isinstance(mob, Rectangle):
+                    w = mob.width * mob.scale_factor * 30 / 2
+                    h = mob.height * mob.scale_factor * 30 / 2
+                    cv.create_rectangle(mx - w, my - h, mx + w, my + h, outline=col, width=2)
+                elif isinstance(mob, Dot):
+                    r = max(3, mob.radius * mob.scale_factor * 30)
+                    cv.create_oval(mx - r, my - r, mx + r, my + r, fill=col, outline="")
+                elif isinstance(mob, Text):
+                    cv.create_text(mx, my, text=mob.text_str, fill=col, font=("Consolas", int(mob.font_size)))
+                elif isinstance(mob, Line):
+                    cv.create_line(cx_off + mob.start[0] * 30, cy_off - mob.start[1] * 30, cx_off + mob.end[0] * 30, cy_off - mob.end[1] * 30, fill=col, width=2)
+
+        def _tick():
+            if state["playing"] and self.timeline:
+                idx = int(state["t"]) % len(self.timeline)
+                alpha = state["t"] - int(state["t"])
+                item = self.timeline[idx]
+                if item["type"] == "play":
+                    for a in item["anims"]:
+                        a.apply(alpha)
+                step_lbl.configure(text=f"Step {idx + 1}/{len(self.timeline)} (t={alpha:.2f})")
+                state["t"] += 0.04
+            _draw()
+            root.after(33, _tick)
+
+        _tick()
+        if blocking:
+            root.mainloop()
+        else:
+            root.update()
+        return self
+
     def __getitem__(self, item):
         if hasattr(self, item): return getattr(self, item)
         raise KeyError(item)
@@ -281,16 +362,16 @@ def render_svg(scene):
 # --- v0.5.0 Level-Up: Axes, NumberLine, Vector, Brace & AnimationGroup ---
 class NumberLine(MObject):
     def __init__(self, x_min=-5, x_max=5, length=500, color="#94a3b8"):
-        super().__init__(0, 0, color)
+        super().__init__("NumberLine", color)
         self.x_min, self.x_max, self.length = x_min, x_max, length
 
-    def to_svg(self):
+    def to_svg(self, t=1.0):
         half = self.length / 2
         return f'<line x1="{-half}" y1="0" x2="{half}" y2="0" stroke="{self.color}" stroke-width="2"/>'
 
 class Axes(MObject):
     def __init__(self, x_range=(-5, 5), y_range=(-3, 3), width=560, height=320, color="#64748b"):
-        super().__init__(0, 0, color)
+        super().__init__("Axes", color)
         self.x_range, self.y_range, self.width, self.height = x_range, y_range, width, height
         self.curves = []
 
@@ -307,7 +388,7 @@ class Axes(MObject):
         self.curves.append(f'<polyline points="{" ".join(pts)}" fill="none" stroke="{color}" stroke-width="2.5"/>')
         return self
 
-    def to_svg(self):
+    def to_svg(self, t=1.0):
         ax = f'<line x1="{-self.width/2}" y1="0" x2="{self.width/2}" y2="0" stroke="{self.color}" stroke-width="1.5"/>'
         ay = f'<line x1="0" y1="{-self.height/2}" x2="0" y2="{self.height/2}" stroke="{self.color}" stroke-width="1.5"/>'
         return ax + ay + "".join(self.curves)
@@ -317,11 +398,13 @@ class Vector(Arrow):
 
 class Brace(MObject):
     def __init__(self, target, label="", color="#fbbf24"):
-        super().__init__(getattr(target, "x", 0), getattr(target, "y", 0) + 40, color)
+        super().__init__("Brace", color)
+        self.position[0] = getattr(target, "position", [0, 0, 0])[0]
+        self.position[1] = getattr(target, "position", [0, 0, 0])[1] + 40
         self.label = label
 
-    def to_svg(self):
-        return f'<text x="{self.x}" y="{self.y}" fill="{self.color}" font-size="14" text-anchor="middle">{self.label}</text>'
+    def to_svg(self, t=1.0):
+        return f'<text x="{self.position[0]}" y="{self.position[1]}" fill="{self.color}" font-size="14" text-anchor="middle">{self.label}</text>'
 
 class AnimationGroup:
     def __init__(self, *anims):

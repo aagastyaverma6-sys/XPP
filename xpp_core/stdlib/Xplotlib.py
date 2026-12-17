@@ -207,11 +207,115 @@ def render_svg(fig=None, width=640, height=400):
     return "\n".join(svg)
 
 
-def show(fig=None):
-    """Displays plot in GUI window, or prints high-res ASCII when headless."""
+def _show_tk_plot(f, width=760, height=480, blocking=True):
+    from ._win_runtime import get_tk
+    tk = get_tk()
+    if tk is None:
+        return False
+
+    all_x, all_y = [], []
+    for p in f.plots:
+        all_x.extend(p.get("x", []))
+        all_y.extend(p.get("y", []))
+    min_x = min(all_x) if all_x else 0.0
+    max_x = max(all_x) if all_x else 1.0
+    min_y = min(all_y) if all_y else 0.0
+    max_y = max(all_y) if all_y else 1.0
+    if min_x == max_x:
+        max_x += 1.0
+    if min_y == max_y:
+        max_y += 1.0
+
+    root = tk.Tk()
+    root.title(f.plot_title or "Xplotlib Figure")
+    root.configure(bg="#0f172a")
+
+    bar = tk.Frame(root, bg="#1e293b", padx=10, pady=6)
+    bar.pack(fill="x")
+    status = tk.Label(bar, text="Hover plot for coordinates", bg="#1e293b", fg="#94a3b8", font=("Consolas", 9))
+    status.pack(side="left")
+
+    def _save():
+        from tkinter import filedialog
+        p = filedialog.asksaveasfilename(defaultextension=".svg", filetypes=[("SVG", "*.svg")])
+        if p:
+            savefig(p, f)
+
+    tk.Button(bar, text="Save SVG", command=_save, bg="#3b82f6", fg="#fff", relief="flat", padx=10, pady=2).pack(side="right")
+
+    cv = tk.Canvas(root, width=width, height=height, bg="#0b1120", highlightthickness=0)
+    cv.pack(fill="both", expand=True)
+
+    pad = 58
+    w_draw = width - 2 * pad
+    h_draw = height - 2 * pad
+
+    if f.plot_title:
+        cv.create_text(width / 2, 24, text=f.plot_title, fill="#f8fafc", font=("Segoe UI", 13, "bold"))
+
+    # Grid & axes
+    for i in range(5):
+        gx = pad + i * w_draw / 4
+        gy = pad + i * h_draw / 4
+        if f.show_grid:
+            cv.create_line(gx, pad, gx, height - pad, fill="#1e293b", dash=(3, 3))
+            cv.create_line(pad, gy, width - pad, gy, fill="#1e293b", dash=(3, 3))
+        xv = min_x + i * (max_x - min_x) / 4
+        yv = max_y - i * (max_y - min_y) / 4
+        cv.create_text(gx, height - pad + 16, text=f"{xv:.2g}", fill="#94a3b8", font=("Consolas", 8))
+        cv.create_text(pad - 10, gy, text=f"{yv:.2g}", fill="#94a3b8", font=("Consolas", 8), anchor="e")
+
+    cv.create_rectangle(pad, pad, width - pad, height - pad, outline="#475569")
+
+    def to_px(x, y):
+        return (
+            pad + (x - min_x) / (max_x - min_x) * w_draw,
+            height - pad - (y - min_y) / (max_y - min_y) * h_draw,
+        )
+
+    for p in f.plots:
+        col = p.get("color", "#38bdf8")
+        pts = [to_px(x, y) for x, y in zip(p.get("x", []), p.get("y", []))]
+        pt_kind = p.get("type", "line")
+        if pt_kind == "line" and len(pts) >= 2:
+            flat = [v for xy in pts for v in xy]
+            cv.create_line(*flat, fill=col, width=2, smooth=False)
+        elif pt_kind == "scatter":
+            for sx, sy in pts:
+                cv.create_oval(sx - 4, sy - 4, sx + 4, sy + 4, fill=col, outline="")
+        elif pt_kind == "bar":
+            for sx, sy in pts:
+                cv.create_rectangle(sx - 10, sy, sx + 10, height - pad, fill=col, outline="")
+        elif pt_kind == "errorbar":
+            for (sx, sy), yv, ye in zip(pts, p.get("y", []), p.get("yerr", [])):
+                _, sy_hi = to_px(min_x, yv + ye)
+                _, sy_lo = to_px(min_x, yv - ye)
+                cv.create_line(sx, sy_hi, sx, sy_lo, fill=col, width=2)
+                cv.create_oval(sx - 3, sy - 3, sx + 3, sy + 3, fill=col, outline="")
+
+    def _hover(e):
+        if pad <= e.x <= width - pad and pad <= e.y <= height - pad:
+            dx = min_x + (e.x - pad) / w_draw * (max_x - min_x)
+            dy = max_y - (e.y - pad) / h_draw * (max_y - min_y)
+            status.configure(text=f"x = {dx:.4g},  y = {dy:.4g}")
+
+    cv.bind("<Motion>", _hover)
+
+    if blocking:
+        root.mainloop()
+    else:
+        root.update()
+    return True
+
+
+def show(fig=None, blocking=True):
+    """Displays plot in native interactive GUI window, or prints high-res ASCII when headless."""
     f = fig or _CURRENT_FIG
+    if _show_tk_plot(f, blocking=blocking):
+        return f
     ascii_out = render_ascii(f)
     print(ascii_out)
+    return f
 
 
 def savefig(path, fig=None):

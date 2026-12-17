@@ -226,21 +226,90 @@ class GameEngine:
         self.running = False
         self.last_time = time.perf_counter()
         self.dt = 1.0 / fps
+        self._root = None
+        self._canvas = None
+        self._bg = "#0b1120"
+
+    def clear(self, color="#0b1120"):
+        self._bg = color
+        if self._canvas is not None:
+            self._canvas.delete("all")
+            self._canvas.configure(bg=color)
+
+    def draw_rect(self, x, y, w, h, color="#3b82f6", outline=""):
+        if self._canvas is not None:
+            self._canvas.create_rectangle(x, y, x + w, y + h, fill=color, outline=outline)
+
+    def draw_circle(self, cx, cy, r, color="#ef4444", outline=""):
+        if self._canvas is not None:
+            self._canvas.create_oval(cx - r, cy - r, cx + r, cy + r, fill=color, outline=outline)
+
+    def draw_line(self, x1, y1, x2, y2, color="#e2e8f0", width=2):
+        if self._canvas is not None:
+            self._canvas.create_line(x1, y1, x2, y2, fill=color, width=width)
+
+    def draw_text(self, text, x, y, color="#f8fafc", size=14):
+        if self._canvas is not None:
+            self._canvas.create_text(x, y, text=str(text), fill=color, font=("Segoe UI", size), anchor="nw")
 
     def run(self, update_fn, draw_fn, max_frames=None):
+        from ._win_runtime import get_tk
+        from . import Xin
         self.running = True
         self.last_time = time.perf_counter()
+        tk = get_tk()
+
+        if tk is not None:
+            root = tk.Tk()
+            root.title(self.title)
+            root.resizable(False, False)
+            cv = tk.Canvas(root, width=self.width, height=self.height, bg=self._bg, highlightthickness=0)
+            cv.pack()
+            Xin.attach_window(root)
+            self._root = root
+            self._canvas = cv
+            frame_count = {"n": 0}
+            delay_ms = max(1, int(1000 / max(1, self.target_fps)))
+
+            def _on_close():
+                self.running = False
+                root.destroy()
+
+            root.protocol("WM_DELETE_WINDOW", _on_close)
+
+            def _tick():
+                if not self.running:
+                    return
+                now = time.perf_counter()
+                self.dt = now - self.last_time
+                self.last_time = now
+                if update_fn:
+                    update_fn(self.dt)
+                if draw_fn:
+                    draw_fn()
+                frame_count["n"] += 1
+                if max_frames and frame_count["n"] >= max_frames:
+                    self.running = False
+                    root.destroy()
+                    return
+                root.after(delay_ms, _tick)
+
+            root.after(1, _tick)
+            root.mainloop()
+            self._root = None
+            self._canvas = None
+            return
+
+        # Headless fallback
         frame_count = 0
         while self.running:
             now = time.perf_counter()
             self.dt = now - self.last_time
             self.last_time = now
-
             if update_fn:
                 update_fn(self.dt)
             if draw_fn:
                 draw_fn()
-
             frame_count += 1
             if max_frames and frame_count >= max_frames:
                 break
@@ -248,6 +317,11 @@ class GameEngine:
 
     def quit(self):
         self.running = False
+        if self._root is not None:
+            try:
+                self._root.destroy()
+            except Exception:
+                pass
 
 
 _ACTIVE_ENGINE = GameEngine()
@@ -259,6 +333,21 @@ def init(title="GameX App", width=800, height=600, fps=60):
 
 def run(update_fn, draw_fn, max_frames=None):
     _ACTIVE_ENGINE.run(update_fn, draw_fn, max_frames)
+
+def clear(color="#0b1120"):
+    _ACTIVE_ENGINE.clear(color)
+
+def draw_rect(x, y, w, h, color="#3b82f6", outline=""):
+    _ACTIVE_ENGINE.draw_rect(x, y, w, h, color, outline)
+
+def draw_circle(cx, cy, r, color="#ef4444", outline=""):
+    _ACTIVE_ENGINE.draw_circle(cx, cy, r, color, outline)
+
+def draw_line(x1, y1, x2, y2, color="#e2e8f0", width=2):
+    _ACTIVE_ENGINE.draw_line(x1, y1, x2, y2, color, width)
+
+def draw_text(text, x, y, color="#f8fafc", size=14):
+    _ACTIVE_ENGINE.draw_text(text, x, y, color, size)
 
 def delta_time():
     return _ACTIVE_ENGINE.dt
@@ -415,7 +504,8 @@ EXPORT = XModule(
     raycast_box=raycast_box, smooth_damp=smooth_damp, screen_wrap=screen_wrap,
     particle_emitter=particle_emitter,
     Camera2D=Camera2D, PhysicsBody=PhysicsBody, astar_grid=astar_grid, StateMachine=StateMachine,
-    init=init, run=run, delta_time=delta_time, quit=quit_game,
+    init=init, run=run, clear=clear, draw_rect=draw_rect, draw_circle=draw_circle,
+    draw_line=draw_line, draw_text=draw_text, delta_time=delta_time, quit=quit_game,
     GameEngine=GameEngine
 )
 

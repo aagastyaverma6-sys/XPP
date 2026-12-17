@@ -39,6 +39,54 @@ def touch(p):
     with open(p, "a", encoding="utf-8"):
         _os.utime(p, None)
 
+def which(cmd):
+    import shutil as _sh
+    return _sh.which(cmd)
+
+def home_dir():
+    return _os.path.expanduser("~")
+
+def temp_dir():
+    import tempfile as _tf
+    return _tf.gettempdir()
+
+def run_cmd(cmd, cwd=None, timeout=60):
+    import subprocess as _sp
+    r = _sp.run(cmd, cwd=cwd, shell=isinstance(cmd, str), capture_output=True, text=True, timeout=timeout)
+    return {"code": r.returncode, "stdout": r.stdout, "stderr": r.stderr}
+
+def dotenv_load(path=".env", override=True):
+    loaded = {}
+    if not _os.path.isfile(path):
+        return loaded
+    with open(path, "r", encoding="utf-8") as f:
+        for line in f:
+            s = line.strip()
+            if not s or s.startswith("#") or "=" not in s:
+                continue
+            k, v = s.split("=", 1)
+            k = k.strip()
+            v = v.strip().strip('"').strip("'")
+            loaded[k] = v
+            if override or k not in _os.environ:
+                _os.environ[k] = v
+    return loaded
+
+def tree(path=".", max_depth=3):
+    out = []
+    base = _os.path.abspath(path)
+    for root, dirs, files in _os.walk(base):
+        rel = _os.path.relpath(root, base)
+        depth = 0 if rel == "." else rel.count(_os.sep) + 1
+        if depth > max_depth:
+            dirs[:] = []
+            continue
+        indent = "  " * depth
+        out.append(f"{indent}{_os.path.basename(root)}/")
+        for fn in sorted(files):
+            out.append(f"{indent}  {fn}")
+    return "\n".join(out)
+
 EXPORT = XModule(
     "os",
     name=_os.name, path=_os.path, getcwd=getcwd, chdir=chdir, listdir=listdir, walk=walk,
@@ -47,5 +95,6 @@ EXPORT = XModule(
     path_exists=path_exists, path_isdir=path_isdir, path_isfile=path_isfile,
     path_join=path_join, path_split=path_split, path_basename=path_basename,
     path_dirname=path_dirname, path_ext=path_ext, abspath=abspath, realpath=realpath, relpath=relpath,
-    system=system
+    system=system, which=which, home_dir=home_dir, temp_dir=temp_dir,
+    run_cmd=run_cmd, dotenv_load=dotenv_load, tree=tree,
 )

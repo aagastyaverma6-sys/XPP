@@ -97,24 +97,86 @@ def parse(html_str):
     return builder.root
 
 
-def _matches_selector(node: DOMNode, sel: str) -> bool:
+def _matches_single(node: DOMNode, sel: str) -> bool:
     sel = sel.strip()
     if not sel or node.tag == "root":
         return False
-    # ID: #my-id
-    if sel.startswith("#"):
-        return node.id == sel[1:]
-    # Class: .my-class
-    if sel.startswith("."):
-        return sel[1:] in node.classes
-    # Tag: div, h1, a
-    if re.match(r"^[A-Za-z0-9_-]+$", sel):
-        return node.tag == sel.lower()
-    # Attribute: [attr=val]
-    m = re.match(r"^\[([A-Za-z0-9_-]+)=['\"]?(.*?)['\"]?\]$", sel)
-    if m:
-        attr, val = m.groups()
-        return node.attrs.get(attr) == val
+    # Support compound tokens like div.card#main[data-x=1]
+    parts = re.findall(r"(#[A-Za-z0-9_-]+|\.[A-Za-z0-9_-]+|\[[^\]]+\]|[A-Za-z0-9_*-]+)", sel)
+    if not parts:
+        return False
+    for part in parts:
+        if part == "*":
+            continue
+        elif part.startswith("#"):
+            if node.id != part[1:]:
+                return False
+        elif part.startswith("."):
+            if part[1:] not in node.classes:
+                return False
+        elif part.startswith("["):
+            m = re.match(r"^\[([A-Za-z0-9_-]+)(?:([*^$~|]?=)['\"]?(.*?)['\"]?)?\]$", part)
+            if not m:
+                return False
+            attr_name, op, val = m.groups()
+            if attr_name not in node.attrs:
+                return False
+            if op is not None:
+                actual = str(node.attrs.get(attr_name, ""))
+                if op == "=" and actual != val:
+                    return False
+                elif op == "*=" and val not in actual:
+                    return False
+                elif op == "^=" and not actual.startswith(val):
+                    return False
+                elif op == "$=" and not actual.endswith(val):
+                    return False
+        else:
+            if node.tag != part.lower():
+                return False
+    return True
+
+
+def _matches_selector(node: DOMNode, sel: str) -> bool:
+    for branch in sel.split(","):
+        branch = branch.strip()
+        if not branch:
+            continue
+        tokens = re.split(r"\s*(>)\s*|\s+", branch)
+        tokens = [t for t in tokens if t]
+        if not tokens:
+            continue
+        if not _matches_single(node, tokens[-1]):
+            continue
+        if len(tokens) == 1:
+            return True
+        # Walk backwards up parent chain
+        cur = node
+        idx = len(tokens) - 2
+        ok = True
+        while idx >= 0:
+            if tokens[idx] == ">":
+                idx -= 1
+                if cur.parent is None or not _matches_single(cur.parent, tokens[idx]):
+                    ok = False
+                    break
+                cur = cur.parent
+                idx -= 1
+            else:
+                p = cur.parent
+                matched = False
+                while p is not None:
+                    if _matches_single(p, tokens[idx]):
+                        cur = p
+                        matched = True
+                        break
+                    p = p.parent
+                if not matched:
+                    ok = False
+                    break
+                idx -= 1
+        if ok:
+            return True
     return False
 
 
@@ -126,7 +188,7 @@ def _collect_all(node: DOMNode):
 
 
 def select(dom: DOMNode, selector: str):
-    """Selects elements matching a CSS selector."""
+    """Selects elements matching a CSS selector (supports compound, descendant, child, attr ops, comma)."""
     all_nodes = _collect_all(dom)
     return [n for n in all_nodes if _matches_selector(n, selector)]
 

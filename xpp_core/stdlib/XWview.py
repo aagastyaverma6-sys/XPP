@@ -1,14 +1,12 @@
 """
-XWview - Webview & Embedded Web Display Library for X++
-Allows displaying web content, local HTML/CSS/JS, and interactive web interfaces
-inside desktop windows or via system webview bridges.
+XWview - Real Native WebView & Embedded Web Display Library for X++ (v0.5.0)
+Launches native pywebview or chromeless Edge/Chrome --app windows backed by a
+live localhost HTTP + JSON-RPC bridge for bidirectional JS <-> X++ calls.
 """
 
-import os
-import sys
-import tempfile
-import webbrowser
 from . import XModule
+from ._win_runtime import WebBridgeServer
+
 
 class WebViewWindow:
     def __init__(self, title="X++ Web View", width=800, height=600, url=None, html=None):
@@ -18,18 +16,36 @@ class WebViewWindow:
         self.url = url
         self.html = html
         self.bound_functions = {}
+        self._bindings = self.bound_functions
+        self._message_handlers = {}
         self.is_open = False
+        self._server = None
+        self.active_url = url
 
     def load_url(self, url):
         self.url = url
         self.html = None
+        self.active_url = url
+        return self
 
     def load_html(self, html):
         self.html = html
         self.url = None
+        if self._server:
+            self._server.html = html
+        return self
 
     def bind(self, name, handler):
         self.bound_functions[name] = handler
+        if self._server:
+            self._server.bind(name, handler)
+        return self
+
+    def on_message(self, channel, handler):
+        self._message_handlers.setdefault(channel, []).append(handler)
+        if self._server:
+            self._server.on_message(channel, handler)
+        return self
 
     def __getitem__(self, item):
         if hasattr(self, item):
@@ -37,30 +53,57 @@ class WebViewWindow:
         raise KeyError(item)
 
     def execute_js(self, js_code):
-        return True
+        if self._server:
+            self._server.push_js(js_code)
+            return True
+        return False
 
-    def show(self):
+    def serve_dir(self, directory):
+        if self._server is None:
+            self._server = WebBridgeServer(html=self.html or "", title=self.title, width=self.width, height=self.height, static_dir=directory)
+        else:
+            self._server.static_dir = directory
+        return self
+
+    def show(self, blocking=False):
         self.is_open = True
-        if self.url:
-            print(f"[XWview] Opening '{self.title}' ({self.width}x{self.height}) at {self.url}...")
-            try:
-                webbrowser.open(self.url)
-            except Exception:
-                pass
-        elif self.html:
-            # Create a temporary HTML file and open in browser
-            fd, path = tempfile.mkstemp(suffix=".html", prefix="xpp_view_")
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                f.write(self.html)
-            print(f"[XWview] Displaying HTML view in local browser ({path})...")
-            try:
-                webbrowser.open("file://" + os.path.abspath(path))
-            except Exception:
-                pass
+        if self.url and not self.html and not self.bound_functions:
+            srv = WebBridgeServer(title=self.title, width=self.width, height=self.height)
+            self._server = srv
+            info = srv.open_window(target_url=self.url, blocking=blocking)
+            self.active_url = self.url
+            print(f"[XWview] '{self.title}' ({self.width}x{self.height}) -> {info['mode']} at {self.url}")
+            return self
+
+        if self._server is None:
+            self._server = WebBridgeServer(
+                html=self.html or "<html><body><h1>X++ WebView</h1></body></html>",
+                title=self.title,
+                width=self.width,
+                height=self.height,
+            )
+        else:
+            self._server.html = self.html or self._server.html
+            self._server.title = self.title
+            self._server.width = self.width
+            self._server.height = self.height
+
+        for k, fn in self.bound_functions.items():
+            self._server.bind(k, fn)
+        for ch, handlers in self._message_handlers.items():
+            for h in handlers:
+                self._server.on_message(ch, h)
+
+        info = self._server.open_window(blocking=blocking)
+        self.active_url = info.get("url")
+        print(f"[XWview] '{self.title}' ({self.width}x{self.height}) -> {info['mode']} at {self.active_url}")
         return self
 
     def close(self):
         self.is_open = False
+        if self._server:
+            self._server.stop()
+            self._server = None
         print(f"[XWview] Closed window '{self.title}'")
 
 
@@ -86,17 +129,20 @@ def load_url(w, url):
 
 
 def inject_js(w, js_code):
-    return {"status": "ok", "code": js_code}
+    ok = w.execute_js(js_code) if hasattr(w, "execute_js") else False
+    return {"status": "ok" if ok else "queued", "code": js_code}
 
 
 def open_browser(url):
+    import webbrowser
     return webbrowser.open(url)
 
-# --- v0.5.0 Level-Up: Window Controls, JS Bindings & Glass Shell ---
+
 def set_title(w, title):
     if hasattr(w, "title"):
         w.title = str(title)
     return w
+
 
 def set_size(w, width, height):
     if hasattr(w, "width"):
@@ -105,11 +151,12 @@ def set_size(w, width, height):
         w.height = int(height)
     return w
 
+
 def bind_function(w, name, fn):
-    if not hasattr(w, "_bindings"):
-        w._bindings = {}
-    w._bindings[name] = fn
+    if hasattr(w, "bind"):
+        w.bind(name, fn)
     return w
+
 
 def glass_shell(title, body_html):
     return (
@@ -118,6 +165,7 @@ def glass_shell(title, body_html):
         f".glass{{padding:28px;border-radius:20px;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.16);backdrop-filter:blur(18px)}}</style></head>"
         f"<body><div class='glass'>{body_html}</div></body></html>"
     )
+
 
 EXPORT = XModule(
     "XWview",
@@ -130,5 +178,5 @@ EXPORT = XModule(
     set_title=set_title,
     set_size=set_size,
     bind_function=bind_function,
-    glass_shell=glass_shell
+    glass_shell=glass_shell,
 )

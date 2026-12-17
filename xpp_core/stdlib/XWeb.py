@@ -84,29 +84,111 @@ def page(title="X++ Web Page", body="", css="", js="", meta=None):
 
 
 # ------------------------------------------------------------- Web Server App
+def json_response(data, status=200):
+    return json.dumps(data, indent=2, default=str), status, {"Content-Type": "application/json"}
+
+
+def redirect(location, status=302):
+    return f"Redirecting to {location}", status, {"Location": location}
+
+
 class WebApp:
     def __init__(self):
         self.routes = {}
 
-    def route(self, path, handler):
-        self.routes[path] = handler
+    def route(self, path, handler, methods=("GET",)):
+        for m in methods:
+            self.routes[(m.upper(), path)] = handler
+        if "GET" in [m.upper() for m in methods]:
+            self.routes[path] = handler
 
     def get(self, path, handler):
-        self.route(path, handler)
+        self.route(path, handler, methods=("GET",))
 
-    def render(self, path):
-        handler = self.routes.get(path)
+    def post(self, path, handler):
+        self.route(path, handler, methods=("POST",))
+
+    def put(self, path, handler):
+        self.route(path, handler, methods=("PUT",))
+
+    def delete(self, path, handler):
+        self.route(path, handler, methods=("DELETE",))
+
+    def render(self, path, method="GET"):
+        handler = self.routes.get((method.upper(), path)) or self.routes.get(path)
         if handler:
             return handler()
         return "<h1>404 Not Found</h1>", 404
 
+    def serve(self, host="127.0.0.1", port=8000, blocking=True):
+        import threading
+        app = self
+
+        class AppHandler(http.server.BaseHTTPRequestHandler):
+            def _dispatch(self, method):
+                clean_path = self.path.split("?")[0]
+                handler = app.routes.get((method, clean_path)) or app.routes.get(clean_path)
+                if not handler:
+                    self.send_response(404)
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.end_headers()
+                    self.wfile.write(b"<h1>404 Not Found</h1>")
+                    return
+                res = handler()
+                status = 200
+                headers = {"Content-Type": "text/html; charset=utf-8"}
+                if isinstance(res, tuple):
+                    if len(res) == 3 and isinstance(res[0], int) and isinstance(res[1], dict):
+                        status = res[0]
+                        headers.update(res[1])
+                        body = str(res[2])
+                    else:
+                        body = str(res[0])
+                        status = int(res[1]) if len(res) > 1 and isinstance(res[1], (int, str)) else 200
+                        if len(res) > 2 and isinstance(res[2], dict):
+                            headers.update(res[2])
+                elif isinstance(res, (dict, list)):
+                    body = json.dumps(res, default=str)
+                    headers["Content-Type"] = "application/json"
+                else:
+                    body = str(res)
+                self.send_response(status)
+                for k, v in headers.items():
+                    self.send_header(k, v)
+                self.end_headers()
+                self.wfile.write(body.encode("utf-8"))
+
+            def do_GET(self): self._dispatch("GET")
+            def do_POST(self): self._dispatch("POST")
+            def do_PUT(self): self._dispatch("PUT")
+            def do_DELETE(self): self._dispatch("DELETE")
+            def log_message(self, *args): pass
+
+        class ThreadedHTTP(socketserver.ThreadingMixIn, http.server.HTTPServer):
+            daemon_threads = True
+
+        srv = ThreadedHTTP((host, port), AppHandler)
+        print(f"[XWeb] Serving on http://{host}:{srv.server_address[1]}/")
+        if blocking:
+            try:
+                srv.serve_forever()
+            except KeyboardInterrupt:
+                srv.shutdown()
+        else:
+            t = threading.Thread(target=srv.serve_forever, daemon=True)
+            t.start()
+        return srv
+
     def export_static(self, output_dir="dist"):
         os.makedirs(output_dir, exist_ok=True)
-        for path, handler in self.routes.items():
+        for key, handler in self.routes.items():
+            path = key[1] if isinstance(key, tuple) else key
             filename = "index.html" if path in ("/", "") else path.strip("/") + ".html"
             filepath = os.path.join(output_dir, filename)
             os.makedirs(os.path.dirname(filepath), exist_ok=True)
             content = handler()
+            if isinstance(content, tuple):
+                content = content[0]
             with open(filepath, "w", encoding="utf-8") as f:
                 f.write(content if isinstance(content, str) else str(content))
         print(f"[XWeb] Static site exported to '{output_dir}/'")
@@ -272,6 +354,6 @@ EXPORT = XModule(
     style=style, stylesheet=stylesheet, page=page, card=card, dashboard=dashboard, app=app, WebApp=WebApp,
     Router=Router, sse_event=sse_event, markdown_to_html=markdown_to_html, cookie_header=cookie_header,
     table=table, form=form, badge=badge, alert=alert, modal=modal, navbar=navbar, grid=grid,
-    sanitize_html=sanitize_html, json_response=json_response
+    sanitize_html=sanitize_html, json_response=json_response, redirect=redirect
 )
 

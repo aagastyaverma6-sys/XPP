@@ -89,6 +89,39 @@ class Connection:
             w.writeheader()
             w.writerows(rows)
 
+    def insert_many(self, table_name, rows):
+        if not rows:
+            return 0
+        cols = list(rows[0].keys())
+        placeholders = ", ".join(["?"] * len(cols))
+        sql = f"INSERT INTO {table_name} ({', '.join(cols)}) VALUES ({placeholders})"
+        self.executemany(sql, [[r.get(c) for c in cols] for r in rows])
+        self.commit()
+        return len(rows)
+
+    def update(self, table_name, data, where=None, params=None):
+        sets = ", ".join(f"{k}=?" for k in data.keys())
+        vals = list(data.values()) + list(params or [])
+        sql = f"UPDATE {table_name} SET {sets}" + (f" WHERE {where}" if where else "")
+        self.execute(sql, vals)
+        self.commit()
+        return self._cursor.rowcount
+
+    def delete(self, table_name, where=None, params=None):
+        sql = f"DELETE FROM {table_name}" + (f" WHERE {where}" if where else "")
+        self.execute(sql, params)
+        self.commit()
+        return self._cursor.rowcount
+
+    def transaction(self):
+        conn = self
+        class _Tx:
+            def __enter__(self): return conn
+            def __exit__(self, exc_type, exc_val, exc_tb):
+                if exc_type: conn.rollback()
+                else: conn.commit()
+        return _Tx()
+
     def commit(self):
         self._conn.commit()
 
@@ -115,7 +148,13 @@ def fetchall(conn_or_cur):
     return []
 
 
+def fetchone(conn_or_cur):
+    if hasattr(conn_or_cur, "fetchone"):
+        return conn_or_cur.fetchone()
+    return None
+
+
 EXPORT = XModule(
     "sqlite3",
-    connect=connect, Connection=Connection, execute=execute, fetchall=fetchall,
+    connect=connect, Connection=Connection, execute=execute, fetchall=fetchall, fetchone=fetchone,
 )
