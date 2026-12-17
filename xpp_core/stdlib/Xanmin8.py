@@ -236,6 +236,8 @@ class Scene:
         self.height = height
         self.timeline = []
         self.mobjects = []
+        from ._win_runtime import register_window
+        register_window(self)
 
     def add(self, *mobjects):
         self.mobjects.extend(mobjects)

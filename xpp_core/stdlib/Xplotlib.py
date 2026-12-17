@@ -308,6 +308,22 @@ def _show_tk_plot(f, width=760, height=480, blocking=True):
 
     cv.bind("<Motion>", _hover)
 
+    if getattr(f, "is_animated", False) and len(getattr(f, "frames", [])) > 1:
+        frame_state = {"idx": 0}
+        def _step():
+            if not root.winfo_exists():
+                return
+            frame_state["idx"] = (frame_state["idx"] + 1) % len(f.frames)
+            fr = f.frames[frame_state["idx"]]
+            cv.delete("anim_curve")
+            for p in fr.plots:
+                pts = [to_px(x, y) for x, y in zip(p.get("x", []), p.get("y", []))]
+                if len(pts) >= 2:
+                    flat = [v for xy in pts for v in xy]
+                    cv.create_line(*flat, fill=p.get("color", "#a78bfa"), width=2.5, tags="anim_curve")
+            root.after(max(30, int(getattr(f, "interval", 80))), _step)
+        root.after(max(30, int(getattr(f, "interval", 80))), _step)
+
     if blocking:
         root.mainloop()
     else:
@@ -349,6 +365,26 @@ def plot_2d(xs, ys, plot_title="2D Plot", xl="x", yl="y"):
 def plot_3d(grid_z, plot_title="3D Surface"):
     rows = len(grid_z)
     cols = len(grid_z[0]) if rows > 0 else 0
+    _CURRENT_FIG.is_3d = True
+    _CURRENT_FIG.plot_title = plot_title
+    # Isometric wireframe projection onto 2D lines for native Tk canvas rendering
+    for r in range(rows):
+        xs, ys = [], []
+        for c in range(cols):
+            z = float(grid_z[r][c])
+            xs.append(c - r * 0.65)
+            ys.append(z + (c + r) * 0.35)
+        if xs:
+            plot(xs, ys, color="#38bdf8")
+    for c in range(cols):
+        xs, ys = [], []
+        for r in range(rows):
+            z = float(grid_z[r][c])
+            xs.append(c - r * 0.65)
+            ys.append(z + (c + r) * 0.35)
+        if xs:
+            plot(xs, ys, color="#818cf8")
+    register_window(_CURRENT_FIG)
     return {
         "title": plot_title,
         "rows": rows,
@@ -357,6 +393,20 @@ def plot_3d(grid_z, plot_title="3D Surface"):
 
 
 def plot_4d_animated(plot_title="4D Hyperplot", frames=10):
+    _CURRENT_FIG.is_animated = True
+    _CURRENT_FIG.plot_title = plot_title
+    _CURRENT_FIG.frames = []
+    xs = [i * 0.25 for i in range(41)]
+    for f_idx in range(max(1, int(frames))):
+        phase = f_idx * 0.6
+        ys = [math.sin(x + phase) * math.cos(0.4 * x - phase * 0.5) for x in xs]
+        fig = Figure()
+        fig.plot_title = f"{plot_title} (t={f_idx})"
+        fig.plots.append({"type": "line", "x": xs, "y": ys, "color": "#a78bfa", "label": f"t={f_idx}"})
+        _CURRENT_FIG.frames.append(fig)
+    if _CURRENT_FIG.frames:
+        _CURRENT_FIG.plots = list(_CURRENT_FIG.frames[0].plots)
+    register_window(_CURRENT_FIG)
     return {
         "title": plot_title,
         "frames": frames,
