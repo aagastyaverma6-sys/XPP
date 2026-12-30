@@ -170,7 +170,8 @@ def install_python_pkg():
     ]
     print("  [*] installing X++ library backends (numpy, scipy, sympy, matplotlib, pygame-ce, manim, pywebview, bs4, requests, pillow, lark)...")
     for pkg, imp_name in counterpart_deps:
-        chk = sh([py, "-c", f"import {imp_name}"], echo=False, capture=True)
+        check_code = "from importlib.metadata import version; version('pygame-ce')" if pkg == "pygame-ce" else f"import {imp_name}"
+        chk = sh([py, "-c", check_code], echo=False, capture=True)
         if chk is not None and chk.returncode == 0:
             note(f"{pkg} already installed")
             continue
