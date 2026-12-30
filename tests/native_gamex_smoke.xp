@@ -1,0 +1,25 @@
+RNM = ZJIT
+use GameX
+use Xin
+use time
+
+state = {"frames": 0}
+
+fn update(dt):
+  state["frames"] = state["frames"] + 1
+  if state["frames"] >= 5:
+    GameX.quit_game()
+  end
+end
+
+fn draw():
+  GameX.clear("#72c5ed")
+  GameX.draw_rect(180, 0, 40, 90, "#218c45")
+  GameX.draw_circle(60, 80, 12, "#ffcf38")
+  GameX.draw_text("GameX native smoke test", 10, 10, "white", 16)
+end
+
+engine = GameX.init("GameX smoke test", 320, 200, 60)
+GameX.run(update, draw)
+time.sleep_ms(1)
+out "GameX smoke test completed"
